@@ -1,0 +1,16 @@
+# Hardened OctoBot compose for a VPS. Differs from upstream docker-compose.yml:
+#  - web UI published on loopback only (reach it via `tailscale serve`), not 0.0.0.0:80
+#  - no ports 8000 / 5001-5010 (node / child bots), not needed for a single bot
+#  - no watchtower (no auto-updates, no docker.sock mount); update manually
+services:
+  octobot:
+    image: drakkarsoftware/octobot:stable   # pin to a specific tag once live
+    container_name: octobot
+    restart: unless-stopped
+    volumes:
+      - ./user:/octobot/user
+      - ./tentacles:/octobot/tentacles
+      - ./logs:/octobot/logs
+      - ./backtesting:/octobot/backtesting
+    ports:
+      - "127.0.0.1:5001:5001"
