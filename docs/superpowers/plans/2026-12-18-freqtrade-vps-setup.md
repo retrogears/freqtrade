@@ -40,7 +40,7 @@
 - Produces: a sudo user `ft`, SSH on key auth, host reachable by name `ft-vps`.
 
 - [ ] **Step 1:** Create an Ubuntu LTS VPS (2 vCPU / 2-4 GB) with your SSH public key; record its IP.
-- [ ] **Step 2:** As root: create user `ft` with sudo, copy `authorized_keys`, then set `PermitRootLogin no` and `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/99-hardening.conf`; `systemctl reload ssh`.
+- [ ] **Step 2:** As root: create user `ft` with sudo, copy `authorized_keys`, then set `PermitRootLogin no` and `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/01-hardening.conf`; `systemctl reload ssh`.
 - [ ] **Step 3:** `ufw default deny incoming; ufw allow OpenSSH; ufw enable`. Install `unattended-upgrades` and `chrony`; enable both.
 - [ ] **Step 4: Verify.** In a *second* terminal, `ssh ft@<ip>` works; `ssh root@<ip>` is refused; `sudo ufw status` shows only OpenSSH allowed; `chronyc tracking` shows "Leap status: Normal"; `timedatectl` shows "System clock synchronized: yes".
 

@@ -10,7 +10,7 @@ echo "ft ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/90-ft && chmod 440 /etc/sudoer
 install -d -m 700 -o ft -g ft /home/ft/.ssh
 echo "$1" >> /home/ft/.ssh/authorized_keys
 chown ft:ft /home/ft/.ssh/authorized_keys && chmod 600 /home/ft/.ssh/authorized_keys
-cat > /etc/ssh/sshd_config.d/99-hardening.conf <<CONF
+cat > /etc/ssh/sshd_config.d/01-hardening.conf <<CONF
 PermitRootLogin no
 PasswordAuthentication no
 CONF
@@ -22,4 +22,5 @@ ufw allow OpenSSH
 ufw --force enable
 systemctl enable --now chrony unattended-upgrades
 sshd -t && systemctl reload ssh
+sshd -T | grep -E "^(permitrootlogin|passwordauthentication) "
 echo "Done. In a SECOND terminal verify: ssh ft@<ip> works and ssh root@<ip> is refused."
