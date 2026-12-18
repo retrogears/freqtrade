@@ -5,21 +5,21 @@ Date: 2026-12-18 · Status: awaiting approval
 ## Intent and why
 Run freqtrade 24/7 on a rented VPS, trading **Kraken spot**, starting in
 dry-run and moving to small live trading only after evidence. Remote access to
-FreqUI/REST API goes through Cloudflare (Tunnel + Access), so the bot is never
+FreqUI/REST API goes over a private Tailscale network (tailnet), so the bot is never
 exposed on a public port. The bot holds exchange keys, so security outweighs
 convenience.
 
 ## Goals
 - Reproducible, dockerised install using the repo's `docker-compose.yml`
   (`freqtradeorg/freqtrade:stable`, API bound to `127.0.0.1:8080`).
-- Remote monitoring: FreqUI via Cloudflare Tunnel behind Cloudflare Access; Telegram for alerts.
+- Remote monitoring: FreqUI over Tailscale (only the user's own devices can reach it); Telegram for alerts.
 - A staged path: backtest -> dry-run (1-2 weeks) -> small live stake.
 - Survives reboots and bot/server failure (restart policy, stoploss on exchange).
 
 ## Non-goals
 - Kraken Futures, margin, FreqAI, hyperopt tuning, strategy development.
 - Multi-bot or multi-exchange setups.
-- Hosting the bot on Cloudflare itself (Workers/Containers).
+- Cloudflare (dropped by the user), public domains, and public reverse proxies.
 
 ## Anti-goals (failure even if it "works")
 - Any bot port reachable from the public internet.
@@ -28,26 +28,24 @@ convenience.
 - Secrets committed to git or placed in the image.
 
 ## Constraints
-- Cloudflare does not rent VPSs; the VPS comes from another provider
-  (e.g. Hetzner, DigitalOcean, Vultr). 2 vCPU / 2-4 GB RAM / ~20 GB disk is enough.
+- The VPS comes from any provider (e.g. Hetzner, DigitalOcean, Vultr). 2 vCPU / 2-4 GB RAM / ~20 GB disk is enough.
 - Kraken's API returns only ~720 candles (`ohlcv_has_history: False` in
   `freqtrade/exchange/kraken.py`), so backtest data cannot come from a plain
   `download-data`. It needs `--dl-trades` or Kraken's quarterly trade CSVs in
   `user_data/data/kraken/trades_csv` (see `docs/exchanges.md`). Dry-run/live are unaffected.
 - Kraken availability depends on the user's country and verification level.
-- Cloudflare Access (free Zero Trust tier) and a domain on Cloudflare DNS are required for the Tunnel.
+- Tailscale free tier (personal) is enough; no domain required. Each device that needs the UI must run Tailscale.
 
 ## Approaches considered
-1. **Docker on VPS + Cloudflare Tunnel/Access for UI (chosen, recommended).**
-   Outbound-only connection, TLS and login handled by Cloudflare, no inbound ports except SSH.
-   Cost: some extra setup.
-2. Docker on VPS, UI via SSH tunnel only. Most minimal and secure, but awkward from phone;
-   kept as a fallback.
-3. Public domain through Cloudflare proxy + Nginx. Conventional but exposes the API on a public
-   IP; rejected for a bot holding trading keys.
+1. **Docker on VPS + Tailscale for UI (chosen, recommended).** No domain, no inbound ports,
+   access limited to the user's authenticated devices; works from phone. Cost: Tailscale app on each device.
+2. Docker on VPS, UI via SSH tunnel only. Most minimal, no extra service, but awkward from a phone;
+   fallback if the user dislikes a third-party VPN.
+3. Self-run WireGuard. Same security as Tailscale, more manual key/peer management.
+4. Public domain + Caddy/Nginx with auth (or Cloudflare). Exposes the API on a public IP; rejected
+   for a bot holding trading keys.
 
-*Choice 1 was made by the user's request for a VPS "through cloudflare or a similar service" and
-the recommendation above; spot-only confirmed by the user.*
+*Cloudflare was dropped at the user's request; Tailscale is my recommendation. Spot-only confirmed by the user.*
 
 ## Design
 
@@ -69,15 +67,17 @@ the recommendation above; spot-only confirmed by the user.*
 - Stoploss: set `stoploss` and enable `order_types.stoploss_on_exchange: true`
   (Kraken supports market or limit stops).
 - `api_server`: enabled, `listen_ip_address: 0.0.0.0` *inside the container only*, published on host
-  `127.0.0.1:8080`; strong generated `jwt_secret_key`, username and password; CORS set to the Tunnel hostname.
+  `127.0.0.1:8080`; strong generated `jwt_secret_key`, username and password; CORS set to the tailnet hostname/IP.
 - Telegram token/chat id and exchange key/secret supplied via environment variables
   (`FREQTRADE__...`) or a git-ignored `config-private.json`, never in the committed config.
 
-### 4. Cloudflare access
-- Domain on Cloudflare DNS. Run `cloudflared` (container or systemd) on the VPS, tunnel
-  `bot.example.com` -> `http://127.0.0.1:8080` (or the compose service).
-- Cloudflare Access application on that hostname with an allow-policy for the user's email (one-time PIN or IdP).
-- Verify: the origin port is closed externally; an unauthenticated request to the hostname is blocked.
+### 4. Private remote access (Tailscale)
+- Install Tailscale on the VPS (`tailscale up`, key-authenticated to the user's account; disable key expiry for the server).
+- Install Tailscale on the user's laptop/phone.
+- Publish the API on the tailnet only: either bind the compose port to the VPS's Tailscale IP
+  (`<100.x.y.z>:8080:8080`) or keep `127.0.0.1:8080` and use `tailscale serve` for HTTPS on the tailnet name.
+- Firewall: allow SSH (optionally only over the `tailscale0` interface) and nothing else inbound.
+- Verify: from a non-tailnet network the port is closed; from a tailnet device FreqUI loads and requires the freqtrade login.
 
 ### 5. Data and backtesting
 - Download Kraken's quarterly trades zips into `user_data/data/kraken/trades_csv`, then
@@ -102,11 +102,11 @@ the recommendation above; spot-only confirmed by the user.*
 - Rollback: pin a specific image tag once live.
 
 ## Left to the builder
-- Provider choice and exact VPS size, domain name, tunnel hostname.
+- Provider choice and exact VPS size.
 - Exact pairlist, stake currency/amount, and strategy.
-- `cloudflared` as container vs. systemd service.
+- Bind-to-Tailscale-IP vs. `tailscale serve`.
 - Backup destination.
 
 ## Open items needing the user
-- Whether they already have a domain on Cloudflare.
+- Whether they're happy to use Tailscale (else SSH tunnel).
 - Which strategy to run (default: SampleStrategy for pipeline testing only).
